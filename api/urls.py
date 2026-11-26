@@ -9,7 +9,7 @@ from .views import (
     RestrictedWordViewSet, SavedResultFilterViewSet,
 )
 from .function_views import (
-    user_signup, user_personal_details, user_login, check_user_exists, check_onboarding_status, update_profile_photo, upload_photo, test_endpoint, delete_question,
+    user_signup, user_personal_details, user_login, user_logout, csrf_token, check_user_exists, check_onboarding_status, update_profile_photo, upload_photo, test_endpoint, delete_question,
     impostor_login, impostor_exit, verify_email, resend_verification_email,
     request_password_reset, confirm_password_reset,
 )
@@ -45,6 +45,8 @@ urlpatterns = [
     path('auth/signup/', user_signup, name='user_signup'),
     path('auth/personal-details/', user_personal_details, name='user_personal_details'),
     path('auth/login/', user_login, name='user_login'),
+    path('auth/logout/', user_logout, name='user_logout'),
+    path('auth/csrf/', csrf_token, name='csrf_token'),
     path('auth/verify-email/', verify_email, name='verify_email'),
     path('auth/resend-verification-email/', resend_verification_email, name='resend_verification_email'),
     path('auth/password-reset/request/', request_password_reset, name='request_password_reset'),

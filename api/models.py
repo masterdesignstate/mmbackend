@@ -20,6 +20,8 @@ class User(AbstractUser):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     profile_photo = models.URLField(max_length=500, null=True, blank=True)
+    terms_and_privacy_accepted_at = models.DateTimeField(null=True, blank=True)
+    allow_excluded_search = models.BooleanField(default=False)
     age = models.PositiveIntegerField(null=True, blank=True)
     date_of_birth = models.DateField(null=True, blank=True)
     height = models.PositiveIntegerField(help_text="Height in cm", null=True, blank=True)

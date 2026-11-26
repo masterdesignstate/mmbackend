@@ -2,8 +2,9 @@ import json
 import logging
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
+from django.middleware.csrf import get_token
 from django.views.decorators.http import require_http_methods
-from django.contrib.auth import authenticate, login
+from django.contrib.auth import authenticate, login, logout
 from django.db import transaction
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth import password_validation
@@ -267,6 +268,19 @@ def user_signup(request):
         }, status=500)
 
 
+@require_http_methods(["GET"])
+def csrf_token(request):
+    response = JsonResponse({'csrf_token': get_token(request)})
+    response['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@require_http_methods(["POST"])
+def user_logout(request):
+    logout(request)
+    return JsonResponse({'success': True})
+
+
 @csrf_exempt
 @require_http_methods(["POST"])
 @transaction.atomic
@@ -278,6 +292,7 @@ def user_personal_details(request):
     - user_id: UUID of the user
     - full_name: User's full name
     - username: Desired username
+    - accept_terms_and_privacy: Required boolean for initial personal details
     - tagline: Short tagline (max 40 chars)
     - date_of_birth: Date of birth in YYYY-MM-DD format
     - height: Height in feet and inches format (e.g., "5' 11"")
@@ -301,7 +316,7 @@ def user_personal_details(request):
         
         # Get the user first so we can determine whether identity fields are locked
         try:
-            user = User.objects.get(id=user_id)
+            user = User.objects.select_for_update().get(id=user_id)
             print(f"✅ User found: {user.id} - {user.email}")
         except User.DoesNotExist:
             print(f"❌ User not found with ID: {user_id}")
@@ -316,6 +331,11 @@ def user_personal_details(request):
             or (user.username and user.username != user.email)
         )
         print(f"🔒 Identity already set (locked): {identity_already_set}")
+
+        if not identity_already_set and data.get('accept_terms_and_privacy') is not True:
+            return JsonResponse({
+                'error': 'Accept the Terms of Service and Privacy Policy to continue.'
+            }, status=400)
 
         # Validate required fields - identity fields (full_name, username, date_of_birth)
         # are required only on initial onboarding; once set, they're locked and ignored.
@@ -473,6 +493,8 @@ def user_personal_details(request):
         print(f"   Bio: '{user.bio}'")
         
         # Save the user
+        if user.terms_and_privacy_accepted_at is None and data.get('accept_terms_and_privacy') is True:
+            user.terms_and_privacy_accepted_at = timezone.now()
         user.save()
         
         print(f"✅ PERSONAL DETAILS UPDATED successfully for user: {user_id}")
@@ -1108,7 +1130,6 @@ def delete_question(request, question_id):
         }, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 def impostor_login(request):
     """Allow an admin to log in as another user (impostor mode)."""
@@ -1120,13 +1141,8 @@ def impostor_login(request):
         if not admin_user_id or not target_user_id:
             return JsonResponse({'error': 'admin_user_id and target_user_id are required'}, status=400)
 
-        # Verify admin
-        try:
-            admin_user = User.objects.get(id=admin_user_id)
-        except User.DoesNotExist:
-            return JsonResponse({'error': 'Admin user not found'}, status=404)
-
-        if not admin_user.is_admin:
+        admin_user = request.user
+        if not admin_user.is_authenticated or not admin_user.is_admin or str(admin_user.id) != str(admin_user_id):
             return JsonResponse({'error': 'Unauthorized - admin access required'}, status=403)
 
         # Get target user
@@ -1137,6 +1153,8 @@ def impostor_login(request):
 
         # Switch session to target user (must specify backend since we skip authenticate())
         login(request, target_user, backend='django.contrib.auth.backends.ModelBackend')
+
+        request.session['impostor_admin_user_id'] = str(admin_user.id)
 
         print(f"🕵️ IMPOSTOR MODE: Admin {admin_user.email} logged in as {target_user.email}")
 
@@ -1156,7 +1174,6 @@ def impostor_login(request):
         return JsonResponse({'error': f'Impostor login failed: {str(e)}'}, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 def impostor_exit(request):
     """Exit impostor mode and restore the admin session."""
@@ -1166,6 +1183,9 @@ def impostor_exit(request):
 
         if not admin_user_id:
             return JsonResponse({'error': 'admin_user_id is required'}, status=400)
+
+        if not request.user.is_authenticated or request.session.get('impostor_admin_user_id') != str(admin_user_id):
+            return JsonResponse({'error': 'No active impostor session'}, status=403)
 
         try:
             admin_user = User.objects.get(id=admin_user_id)
@@ -1177,6 +1197,8 @@ def impostor_exit(request):
 
         # Restore admin session (must specify backend since we skip authenticate())
         login(request, admin_user, backend='django.contrib.auth.backends.ModelBackend')
+
+        request.session.pop('impostor_admin_user_id', None)
 
         print(f"🕵️ IMPOSTOR MODE EXIT: Admin {admin_user.email} restored")
 

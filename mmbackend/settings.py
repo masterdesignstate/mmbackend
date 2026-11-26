@@ -213,6 +213,12 @@ PASSWORD_RESET_TOKEN_MAX_AGE = config(
     cast=int,
 )
 FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:3000')
+CSRF_TRUSTED_ORIGINS = list(dict.fromkeys([
+    FRONTEND_URL.rstrip('/'),
+    'https://www.compatiblefirst.com',
+    'https://compatiblefirst.com',
+    *filter(None, (origin.strip() for origin in config('CSRF_TRUSTED_ORIGINS', default='').split(','))),
+]))
 DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='admin@compatiblefirst.com')
 POSTMARK_FROM_EMAIL = config('POSTMARK_FROM_EMAIL', default='admin@compatiblefirst.com')
 POSTMARK_SERVER_TOKEN = config('POSTMARK_SERVER_TOKEN', default='')

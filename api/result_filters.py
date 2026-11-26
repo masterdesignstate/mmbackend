@@ -1,7 +1,7 @@
 """
 The Results filter payload, as stored in User.results_filters and SavedResultFilter.filters.
 
-Mirrors `DEFAULT_RESULTS_FILTERS` in mmfrontend/src/app/results/page.tsx.
+Mirrors `DEFAULT_RESULTS_FILTERS` in mmfrontend/src/constants/resultsFilters.ts.
 """
 
 COMPATIBILITY_TYPES = ('overall', 'compatible_with_me', 'im_compatible_with')
@@ -25,11 +25,37 @@ def _clean_range(name, value):
     try:
         lo = int(value.get('min', low))
         hi = int(value.get('max', high))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError(f'{name} min and max must be numbers')
     if not (low <= lo <= hi <= high):
         raise ValueError(f'{name} must satisfy {low} <= min <= max <= {high}')
     return {'min': lo, 'max': hi}
+
+
+def clean_compatibility_ranges(value):
+    if not isinstance(value, dict) or set(value) - set(COMPATIBILITY_TYPES):
+        raise ValueError('compatibilityRanges must contain valid compatibility types')
+    return {
+        kind: _clean_range('compatibility', value.get(kind, {}))
+        for kind in COMPATIBILITY_TYPES
+    }
+
+
+def saved_compatibility_ranges(filters):
+    if 'compatibilityRanges' in filters:
+        return clean_compatibility_ranges(filters['compatibilityRanges'])
+    kind = filters.get('compatibilityType', 'overall')
+    if kind not in COMPATIBILITY_TYPES:
+        kind = 'overall'
+    return clean_compatibility_ranges({kind: filters.get('compatibility', {})})
+
+
+def active_compatibility_ranges(ranges):
+    return {
+        kind: (bounds['min'], bounds['max'])
+        for kind, bounds in ranges.items()
+        if (bounds['min'], bounds['max']) != RANGE_BOUNDS['compatibility']
+    }
 
 
 def clean_results_filters(value):
@@ -50,12 +76,16 @@ def clean_results_filters(value):
         raise ValueError(f'compatibilityType must be one of {", ".join(COMPATIBILITY_TYPES)}')
     cleaned['compatibilityType'] = compatibility_type
 
-    for name in RANGE_BOUNDS:
+    for name in ('age', 'distance'):
         if name in value:
             cleaned[name] = _clean_range(name, value[name])
         else:
             low, high = RANGE_BOUNDS[name]
             cleaned[name] = {'min': low, 'max': high}
+
+    cleaned['compatibilityRanges'] = saved_compatibility_ranges(value)
+    # Keep the displayed score's range available to older clients.
+    cleaned['compatibility'] = cleaned['compatibilityRanges'][compatibility_type]
 
     tags = value.get('tags', [])
     if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
