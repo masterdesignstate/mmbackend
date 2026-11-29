@@ -94,6 +94,33 @@ class QuestionLimitTests(TestCase):
         admin_view = APIClient().get('/api/questions/', {'page_size': 100, 'include_disabled': 'true'})
         self.assertIn(self.first_optional, {row['question_number'] for row in admin_view.data['results']})
 
+    def test_metadata_includes_approved_enabled_mandatory_groups_and_answer_counts(self):
+        extra = self.first_optional + 10
+        question = Question.objects.create(
+            question_number=extra, group_number=1, question_name='Extra mandatory',
+            text='Extra mandatory', is_approved=True, is_mandatory=True,
+        )
+        second = Question.objects.create(
+            question_number=extra, group_number=2, question_name='Extra option',
+            text='Extra option', is_approved=True, is_mandatory=True,
+        )
+        Question.objects.create(
+            question_number=extra + 1, question_name='Disabled mandatory',
+            text='Disabled mandatory', is_approved=True, is_mandatory=True, is_disabled=True,
+        )
+        member = _user('mandatory-metadata')
+        for option in (question, second):
+            UserAnswer.objects.create(user=member, question=option, me_answer=3, looking_for_answer=3)
+        cache.set('questions_metadata_v2', {'distinct_question_numbers': [extra]})
+
+        response = APIClient().get('/api/questions/metadata/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json()['mandatory_question_numbers'],
+            [*sorted(mq.MANDATORY_QUESTION_NUMBERS), extra],
+        )
+        self.assertEqual(response.json()['answer_counts'][str(extra)], 1)
+
 
 class DisabledScoringTests(TestCase):
     def setUp(self):

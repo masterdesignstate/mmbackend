@@ -3347,7 +3347,7 @@ class QuestionViewSet(viewsets.ModelViewSet):
         cache_key = 'questions_metadata_v2'  # Changed version to force cache refresh
         cached_data = None if bypass_cache else cache.get(cache_key)
 
-        if cached_data:
+        if cached_data and 'mandatory_question_numbers' in cached_data:
             logger.info(f"Returning cached question metadata (bypass_cache={bypass_cache})")
             # Log what question numbers are in cache for debugging
             cached_question_numbers = cached_data.get('distinct_question_numbers', [])
@@ -3409,6 +3409,10 @@ class QuestionViewSet(viewsets.ModelViewSet):
         # Prepare response data
         metadata = {
             'distinct_question_numbers': question_numbers,
+            'mandatory_question_numbers': [
+                number for number in question_numbers
+                if number is not None and any(question.is_mandatory for question in questions_by_number.get(number, ()))
+            ],
             'total_question_groups': len(question_numbers),
             'answer_counts': answer_counts
         }
