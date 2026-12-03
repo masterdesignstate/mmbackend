@@ -46,3 +46,7 @@ HAVE_KIDS_EXCLUSION_VALUES = {1, 5}
 
 # Questions that make up the "who is this person" summary on the admin profile list.
 PROFILE_SUMMARY_QUESTION_NUMBERS = (RELATIONSHIP, FEMALE, MALE)
+
+
+def checklist_numbers(numbers):
+    return {FEMALE if number == MALE else number for number in numbers}

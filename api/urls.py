@@ -38,7 +38,11 @@ router.register(r'prompt-templates', PromptTemplateViewSet, basename='prompt-tem
 router.register(r'profile-prompts', UserProfilePromptViewSet, basename='profile-prompt')
 router.register(r'restricted-words', RestrictedWordViewSet, basename='restricted-word')
 
+from .question_editor import editor
+
 urlpatterns = [
+    path('question-editor/', editor),
+    path('question-editor/<int:number>/', editor),
     path('', include(router.urls)),
     
     # Functional views for user authentication

@@ -325,6 +325,7 @@ class UserAnswer(models.Model):
     )
     looking_for_open_to_all = models.BooleanField(default=False)
     looking_for_importance = models.PositiveIntegerField(default=1, help_text="Importance level for this answer")
+    match_selected = models.BooleanField(null=True, default=None, help_text="Explicit match-chip selection in the stepped editor")
     looking_for_share = models.BooleanField(default=True, help_text="Whether to share this preference")
     excluded_answer_values = models.JSONField(
         default=list,
@@ -1056,3 +1057,16 @@ class Notification(models.Model):
 
     def __str__(self):
         return f"{self.sender.username} {self.notification_type} {self.recipient.username}"
+
+
+class MatchPreference(models.Model):
+    """An explicit ideal-match range, including preferences entered before a Me answer."""
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    question = models.ForeignKey(Question, on_delete=models.CASCADE)
+    minimum = models.PositiveSmallIntegerField()
+    maximum = models.PositiveSmallIntegerField()
+    importance = models.PositiveSmallIntegerField(default=3)
+    note = models.CharField(max_length=160, blank=True, default="")
+
+    class Meta:
+        unique_together = [('user', 'question')]

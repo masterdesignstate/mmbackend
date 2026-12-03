@@ -182,7 +182,7 @@ class UserSerializer(serializers.ModelSerializer):
 
     def get_mandatory_questions_complete(self, obj):
         mandatory_numbers = set(
-            Question.objects.filter(is_mandatory=True).values_list('question_number', flat=True)
+            Question.objects.filter(is_mandatory=True, is_disabled=False, is_approved=True).values_list('question_number', flat=True)
         )
         if not mandatory_numbers:
             return True
@@ -191,7 +191,8 @@ class UserSerializer(serializers.ModelSerializer):
                 user=obj, question__is_mandatory=True
             ).values_list('question__question_number', flat=True)
         )
-        return len(answered_numbers) >= len(mandatory_numbers)
+        from .mandatory_questions import checklist_numbers
+        return checklist_numbers(mandatory_numbers) <= checklist_numbers(answered_numbers)
 
     def get_online_status(self, obj):
         # Check if user is authenticated and not AnonymousUser

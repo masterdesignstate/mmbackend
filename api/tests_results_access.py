@@ -72,7 +72,8 @@ class ResultsAccessTests(TestCase):
         self.assertFalse(self.access(grant=match['profile_search_grant'] + 'altered'))
 
         self.client.force_login(self.owner)
-        self.assertEqual(self.results(search='viewer', search_field='username'), [])
+        reverse_match, = self.results(search='viewer', search_field='username')
+        self.assertEqual(reverse_match['user']['id'], str(self.viewer.id))
         User.objects.filter(pk=self.owner.pk).update(allow_excluded_search=False)
         self.client.force_login(self.viewer)
         self.assertFalse(self.access(grant=match['profile_search_grant']))

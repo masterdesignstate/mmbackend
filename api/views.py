@@ -1,9 +1,10 @@
 from rest_framework import viewsets, permissions, status, filters
+from rest_framework.exceptions import ValidationError
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.db import transaction
 from django.core import signing
-from django.db.models import Q, Count, Exists, OuterRef, Prefetch
+from django.db.models import Q, F, Count, Exists, OuterRef, Prefetch
 from django.utils import timezone
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -17,7 +18,7 @@ from collections import defaultdict
 logger = logging.getLogger(__name__)
 
 from .models import (
-    User, UserRestrictionHistory, Tag, Question, UserAnswer, UserRequiredQuestion, Compatibility,
+    User, MatchPreference, UserRestrictionHistory, Tag, Question, UserAnswer, UserRequiredQuestion, Compatibility,
     UserResult, Message, PictureModeration, UserReport, UserOnlineStatus, UserTag, Controls,
     Notification, Conversation, UserPicture,
     Post, PostImage, PostHashtag, PostRevision, PostReaction, PostComment, FeedActivity,
@@ -306,14 +307,14 @@ def _outside(value, bounds):
 def _pair_filter_excludes(owner, other, comp, miles, filters, *, reverse=False):
     min_age, max_age = _saved_filter_range(filters, 'age', 18, 80)
     if reverse:
-        if other.age is not None and _outside(other.age, (min_age, max_age)):
+        if (min_age, max_age) != (18, 80) and other.age is not None and _outside(other.age, (min_age, max_age)):
             return True
     elif (min_age, max_age) != (18, 80):
         if other.age is None or (min_age != 18 and other.age < min_age) or (max_age != 80 and other.age > max_age):
             return True
 
     distance = _saved_filter_range(filters, 'distance', 1, 100)
-    if miles is not None and (reverse or distance != (1, 100)) and _outside(miles, distance):
+    if miles is not None and distance != (1, 100) and _outside(miles, distance):
         return True
 
     if comp is None:
@@ -338,13 +339,68 @@ def _pair_filter_excludes(owner, other, comp, miles, filters, *, reverse=False):
     return False
 
 
-def _match_excluded_user_ids(viewer, min_distance=None, max_distance=None, *, target=None):
+def _match_only_ranges():
+    # Completed answers already participate through their stored exclusion values.
+    completed = UserAnswer.objects.filter(user_id=OuterRef('user_id'), question_id=OuterRef('question_id'))
+    return MatchPreference.objects.filter(~Exists(completed), question__is_disabled=False).exclude(minimum=F('maximum'))
+
+
+def _incoming_answer_exclusions(viewer, candidates):
+    hidden = set()
+    viewer_answers = dict(UserAnswer.objects.filter(
+        user=viewer, question__is_disabled=False, me_answer__isnull=False,
+    ).values_list('question_id', 'me_answer'))
+    if viewer_answers:
+        rows = UserAnswer.objects.filter(
+            question_id__in=viewer_answers, question__is_disabled=False,
+        ).exclude(user=viewer).exclude(excluded_answer_values=[]).select_related('question')
+        if candidates is not None:
+            rows = rows.filter(user_id__in=candidates)
+        for answer in rows:
+            excluded = _normalize_excluded_answer_values(
+                answer.excluded_answer_values, question=answer.question,
+                drop_unsupported=True, own_answer=_exclusion_blocked_for_answer(answer),
+            )
+            if viewer_answers[answer.question_id] in excluded:
+                hidden.add(answer.user_id)
+    prefs = _match_only_ranges().filter(question_id__in=viewer_answers, question__is_disabled=False)
+    if candidates is not None:
+        prefs = prefs.filter(user_id__in=candidates)
+    for pref in prefs.exclude(minimum=F('maximum')):
+        value = viewer_answers[pref.question_id]
+        if value <= 5 and not pref.minimum <= value <= pref.maximum:
+            hidden.add(pref.user_id)
+    importance = dict(UserAnswer.objects.filter(user=viewer, question__is_disabled=False)
+                      .values_list('question_id', 'looking_for_importance'))
+    critical = UserAnswer.objects.filter(question_id__in=importance, looking_for_importance=5)
+    if candidates is not None:
+        critical = critical.filter(user_id__in=candidates)
+    for owner, question, excluded in critical.exclude(user__importance_exclusion_values=[]).values_list(
+            'user_id', 'question_id', 'user__importance_exclusion_values'):
+        if importance[question] in excluded:
+            hidden.add(owner)
+    return hidden
+
+
+def _match_excluded_user_ids(viewer, min_distance=None, max_distance=None, *, target=None, incoming_only=False):
     """Match exclusions shared by Results and the per-profile access check."""
     from .city_distances import distance_between
 
     candidates = [target.id] if target else None
-    hidden = _answer_excluded_user_ids(viewer, candidates)
-    hidden.update(_importance_excluded_user_ids(viewer, candidates))
+    hidden = set()
+    if not incoming_only:
+        hidden.update(_answer_excluded_user_ids(viewer, candidates))
+        hidden.update(_importance_excluded_user_ids(viewer, candidates))
+        outside_range = Q()
+        for pref in _match_only_ranges().filter(user=viewer):
+            if (pref.minimum, pref.maximum) == (1, 5):
+                continue
+            outside_range |= Q(question_id=pref.question_id) & ~Q(me_answer__range=(pref.minimum, pref.maximum))
+        if outside_range:
+            outside = UserAnswer.objects.filter(outside_range, me_answer__lte=5)
+            if target:
+                outside = outside.filter(user=target)
+            hidden.update(outside.values_list('user_id', flat=True))
 
     if target:
         pairs = Compatibility.objects.filter(
@@ -363,28 +419,13 @@ def _match_excluded_user_ids(viewer, min_distance=None, max_distance=None, *, ta
         miles = distance_between(viewer.live, other.live)
         if _pair_filter_excludes(other, viewer, comp, miles, other.results_filters or {}, reverse=True):
             hidden.add(other.id)
-        if target and _pair_filter_excludes(viewer, other, comp, miles, viewer.results_filters or {}):
+        if not incoming_only and target and _pair_filter_excludes(viewer, other, comp, miles, viewer.results_filters or {}):
             hidden.add(other.id)
         if miles is not None and (min_distance is not None or max_distance is not None):
             if _outside(miles, (1 if min_distance is None else min_distance, 100 if max_distance is None else max_distance)):
                 hidden.add(other.id)
 
-    viewer_answers = dict(UserAnswer.objects.filter(
-        user=viewer, question__is_disabled=False, me_answer__isnull=False,
-    ).values_list('question_id', 'me_answer'))
-    if viewer_answers:
-        rows = UserAnswer.objects.filter(
-            question_id__in=viewer_answers, question__is_disabled=False,
-        ).exclude(user=viewer).exclude(excluded_answer_values=[]).select_related('question')
-        if target:
-            rows = rows.filter(user=target)
-        for answer in rows:
-            excluded = _normalize_excluded_answer_values(
-                answer.excluded_answer_values, question=answer.question,
-                drop_unsupported=True, own_answer=_exclusion_blocked_for_answer(answer),
-            )
-            if viewer_answers[answer.question_id] in excluded:
-                hidden.add(answer.user_id)
+    hidden.update(_incoming_answer_exclusions(viewer, candidates))
     return hidden
 
 
@@ -482,13 +523,16 @@ def _exclude_users_from_results(compatibilities, viewer, user_ids):
 
 
 def _incomplete_onboarding_users(users):
-    mandatory_count = Question.objects.filter(is_mandatory=True).values('question_number').distinct().count()
+    from django.db.models import Case, When, Value, IntegerField
+    numbers = Question.objects.filter(is_mandatory=True, is_approved=True, is_disabled=False).values_list('question_number', flat=True)
+    mandatory_count = len(mq.checklist_numbers(numbers))
     if not mandatory_count:
         return users.none()
     return users.annotate(
         mandatory_answered=Count(
-            'answers__question__question_number',
-            filter=Q(answers__question__is_mandatory=True),
+            Case(When(answers__question__question_number=mq.MALE, then=Value(mq.FEMALE)),
+                 default=F('answers__question__question_number'), output_field=IntegerField()),
+            filter=Q(answers__question__is_mandatory=True, answers__question__is_approved=True, answers__question__is_disabled=False),
             distinct=True,
         )
     ).filter(mandatory_answered__lt=mandatory_count)
@@ -498,6 +542,43 @@ def _exclude_incomplete_onboarding(compatibilities, viewer):
     return _exclude_users_from_results(
         compatibilities, viewer, _incomplete_onboarding_users(User.objects.all()).values_list('id', flat=True),
     )
+
+
+def _people_search(viewer, term, field, params):
+    from .city_distances import distance_between
+    predicate = (Q(first_name__icontains=term) | Q(last_name__icontains=term)
+                 if field == 'name' else Q(**{f'{field}__icontains': term}))
+    users = User.objects.filter(predicate, is_disabled=False, is_banned=False).exclude(pk=viewer.pk)
+    users = users.exclude(pk__in=UserResult.objects.filter(user=viewer, tag='hide').values('result_user_id'))
+    users = users.exclude(pk__in=_incomplete_onboarding_users(users).values('pk'))
+    incoming = _incoming_answer_exclusions(viewer, users.values('pk'))
+    candidates = users.exclude(pk__in=incoming, allow_excluded_search=False).order_by('username', 'id')
+    pairs = {c.user2_id if c.user1_id == viewer.id else c.user1_id: c for c in Compatibility.objects.filter(
+        Q(user1=viewer, user2__in=candidates) | Q(user2=viewer, user1__in=candidates))}
+    visible = []
+    for user in candidates:
+        comp = pairs.get(user.pk)
+        if not user.allow_excluded_search and _pair_filter_excludes(
+                user, viewer, comp, distance_between(viewer.live, user.live), user.results_filters or {}, reverse=True):
+            continue
+        visible.append(user)
+    try:
+        page = max(1, int(params.get('page', 1)))
+        size = min(1000, max(1, int(params.get('page_size', 15))))
+    except (TypeError, ValueError):
+        return Response({'error': 'Invalid page or page size.'}, status=400)
+    items = []
+    for user in visible[(page - 1) * size:page * size]:
+        comp = pairs.get(user.pk)
+        scores = {key: _score_from_others_perspective(comp, comp.user1_id == viewer.id, key) if comp else None
+                  for key in ('overall_compatibility', 'compatible_with_me', 'im_compatible_with')}
+        scores['mutual_questions_count'] = comp.mutual_questions_count if comp else 0
+        if comp:
+            scores.update(_required_compatibility_scores(comp, viewer))
+        items.append({'user': SimpleUserSerializer(user).data, 'compatibility': scores,
+                      'profile_search_grant': _search_grant(viewer, user)})
+    return Response({'results': items, 'count': len(items), 'total_count': len(visible),
+                     'page': page, 'page_size': size, 'has_next': page * size < len(visible)})
 
 
 def _restriction_expires_at(restriction_type, restriction_date, restriction_duration):
@@ -791,13 +872,13 @@ class UserViewSet(viewsets.ModelViewSet):
         _expire_temporary_restriction(target)
         available = not (target.is_disabled or target.is_banned)
         if available and target.id != viewer.id and not (viewer.is_admin or viewer.is_staff):
-            excluded = target.id in _match_excluded_user_ids(viewer, target=target)
-            if excluded:
-                available = (
-                    target.allow_excluded_search
-                    and _valid_search_grant(request.headers.get('X-Results-Search-Grant'), viewer, target)
-                    and not UserResult.objects.filter(user=viewer, result_user=target, tag='hide').exists()
-                    and not _incomplete_onboarding_users(User.objects.filter(pk=target.pk)).exists()
+            from_search = _valid_search_grant(request.headers.get('X-Results-Search-Grant'), viewer, target)
+            excluded = target.id in _match_excluded_user_ids(viewer, target=target, incoming_only=from_search)
+            available = not excluded or (from_search and target.allow_excluded_search)
+            if from_search:
+                available = available and not (
+                    UserResult.objects.filter(user=viewer, result_user=target, tag='hide').exists()
+                    or _incomplete_onboarding_users(User.objects.filter(pk=target.pk)).exists()
                 )
         response = Response({'available': available})
         response['Cache-Control'] = 'private, no-store'
@@ -1233,10 +1314,18 @@ class UserViewSet(viewsets.ModelViewSet):
                 if len(updates) != len(edits):
                     raise ValueError('An exclusion question is no longer available')
                 UserAnswer.objects.bulk_update(updates, ['excluded_answer_values'])
+                if request.data.get('match_ranges'):
+                    if not request.user.is_authenticated:
+                        raise ValueError('Sign in to edit match preferences.')
+                    from .question_editor import apply_filter_ranges
+                    apply_filter_ranges(owner, request.data['match_ranges'])
                 owner.results_filters = cleaned
                 owner.save(update_fields=['results_filters'])
-        except (TypeError, ValueError) as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except (TypeError, ValueError, ValidationError) as exc:
+            detail = exc.detail if isinstance(exc, ValidationError) else str(exc)
+            if isinstance(detail, list):
+                detail = detail[0]
+            return Response({'error': str(detail)}, status=status.HTTP_400_BAD_REQUEST)
         return Response({'filters': cleaned})
 
     @action(detail=False, methods=['get', 'post'])
@@ -1397,9 +1486,8 @@ class UserViewSet(viewsets.ModelViewSet):
             authenticated_viewer and not request.user.is_banned and search_term
             and search_field in {'name', 'username', 'live', 'bio'}
         )
-        search_opt_in = Q(
-            user1=request.user, user2__allow_excluded_search=True,
-        ) | Q(user2=request.user, user1__allow_excluded_search=True)
+        if explicit_search:
+            return _people_search(request.user, search_term, search_field, request.query_params)
         match_filter = Q()
 
         # Get pagination parameters
@@ -1775,8 +1863,6 @@ class UserViewSet(viewsets.ModelViewSet):
                     Q(user1=request.user, user2_id__in=hidden_ids)
                     | Q(user2=request.user, user1_id__in=hidden_ids)
                 )
-            if explicit_search and match_filter:
-                match_filter |= search_opt_in
             compatibilities = compatibilities.filter(match_filter)
 
             if apply_required_filter:
@@ -2025,8 +2111,6 @@ class UserViewSet(viewsets.ModelViewSet):
                             ) <= max_compatibility
                         if passes:
                             filtered_results.append(result)
-                        elif explicit_search and result['user'].allow_excluded_search:
-                            filtered_results.append(result)
                     compatibility_results = filtered_results
 
                 # Apply Required/Pending/Their Required/Their Pending filters (server-side)
@@ -2097,8 +2181,6 @@ class UserViewSet(viewsets.ModelViewSet):
                         'missing_required': result.get('missing_required', False),
                         'their_missing_required': result.get('their_missing_required', False)
                     }
-                    if explicit_search and result['user'].allow_excluded_search:
-                        response_item['profile_search_grant'] = _search_grant(request.user, result['user'])
                     if result.get('compatibility_non_required'):
                         response_item['compatibility_non_required'] = result['compatibility_non_required']
                     response_data.append(response_item)
@@ -2149,8 +2231,6 @@ class UserViewSet(viewsets.ModelViewSet):
                         'required_completeness_ratio': comp.required_completeness_ratio,
                     }
                 }
-                if explicit_search and other_user.allow_excluded_search:
-                    item['profile_search_grant'] = _search_grant(request.user, other_user)
                 response_data.append(item)
 
             logger.info(f"Returning {len(response_data)} compatible users from pre-calculated data")
@@ -3347,7 +3427,7 @@ class QuestionViewSet(viewsets.ModelViewSet):
         cache_key = 'questions_metadata_v2'  # Changed version to force cache refresh
         cached_data = None if bypass_cache else cache.get(cache_key)
 
-        if cached_data and 'mandatory_question_numbers' in cached_data:
+        if cached_data and 'gender_answer_count' in cached_data:
             logger.info(f"Returning cached question metadata (bypass_cache={bypass_cache})")
             # Log what question numbers are in cache for debugging
             cached_question_numbers = cached_data.get('distinct_question_numbers', [])
@@ -3414,6 +3494,7 @@ class QuestionViewSet(viewsets.ModelViewSet):
                 if number is not None and any(question.is_mandatory for question in questions_by_number.get(number, ()))
             ],
             'total_question_groups': len(question_numbers),
+            'gender_answer_count': UserAnswer.objects.filter(question__question_number__in=[mq.MALE, mq.FEMALE]).values('user_id').distinct().count(),
             'answer_counts': answer_counts
         }
 

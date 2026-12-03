@@ -822,13 +822,13 @@ def check_onboarding_status(request):
 
         # Check if user has answered the mandatory questions
         from .models import UserAnswer, Question
-        mandatory_questions = Question.objects.filter(is_mandatory=True)
+        mandatory_questions = Question.objects.filter(is_mandatory=True, is_disabled=False, is_approved=True)
         mandatory_question_ids = set(mandatory_questions.values_list('id', flat=True))
         answered_question_ids = set(
             UserAnswer.objects.filter(user=user, question_id__in=mandatory_question_ids)
             .values_list('question_id', flat=True)
         )
-        has_gender_preferences = len(answered_question_ids) >= min(10, len(mandatory_question_ids))
+
 
         # Compute which mandatory question_numbers user has already answered (distinct)
         answered_mandatory_numbers = sorted(
@@ -837,6 +837,8 @@ def check_onboarding_status(request):
             .distinct()
         )
 
+        from .mandatory_questions import checklist_numbers
+        has_gender_preferences = checklist_numbers(mandatory_questions.values_list("question_number", flat=True)) <= checklist_numbers(answered_mandatory_numbers)
         print(f"📊 Onboarding status:")
         print(f"   Personal details: {'✅' if has_personal_details else '❌'}")
         print(f"   Profile photo: {'✅' if has_profile_photo else '❌'}")
