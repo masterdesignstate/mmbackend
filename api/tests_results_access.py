@@ -40,13 +40,38 @@ class ResultsAccessTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         return response.json()['results']
 
-    def access(self, profile=None, grant=None):
+    def access_response(self, profile=None, grant=None):
         target = profile or self.owner
         headers = {'HTTP_X_RESULTS_SEARCH_GRANT': grant} if grant else {}
         response = self.client.get(f'/api/users/{target.id}/profile_access/', **headers)
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.headers['Cache-Control'], 'private, no-store')
-        return response.json()['available']
+        body = response.json()
+        self.assertEqual(body['available'], body['reason'] is None)
+        return body
+
+    def access(self, profile=None, grant=None):
+        return self.access_response(profile, grant)['available']
+
+    def reason(self, profile=None, grant=None):
+        return self.access_response(profile, grant)['reason']
+
+    def test_unavailable_profiles_say_why(self):
+        self.assertIsNone(self.reason())
+        UserAnswer.objects.filter(pk=self.owner_answer.pk).update(excluded_answer_values=[3])
+        self.assertEqual(self.reason(), 'no_match')
+        UserAnswer.objects.filter(pk=self.owner_answer.pk).update(excluded_answer_values=[])
+        UserAnswer.objects.filter(pk=self.viewer_answer.pk).update(excluded_answer_values=[5])
+        self.assertEqual(self.reason(), 'no_match')
+        UserAnswer.objects.filter(pk=self.viewer_answer.pk).update(excluded_answer_values=[])
+        User.objects.filter(pk=self.owner.pk).update(is_disabled=True)
+        self.assertEqual(self.reason(), 'inactive')
+        User.objects.filter(pk=self.owner.pk).update(is_disabled=False)
+
+        self.opt_in_owner()
+        match, = self.results(search='candidate', search_field='username')
+        UserResult.objects.create(user=self.viewer, result_user=self.owner, tag='hide')
+        self.assertEqual(self.reason(grant=match['profile_search_grant']), 'hidden')
 
     def opt_in_owner(self):
         self.client.force_login(self.owner)

@@ -870,17 +870,22 @@ class UserViewSet(viewsets.ModelViewSet):
         if not target:
             return Response({'error': 'Profile not found'}, status=status.HTTP_404_NOT_FOUND)
         _expire_temporary_restriction(target)
-        available = not (target.is_disabled or target.is_banned)
-        if available and target.id != viewer.id and not (viewer.is_admin or viewer.is_staff):
+        # Why the viewer cannot open this profile, so the gate can say so: 'inactive' (the
+        # account is off or unfinished), 'no_match' (either side's match preferences
+        # exclude the pair) or 'hidden' (the viewer hid them). None means available.
+        reason = None
+        if target.is_disabled or target.is_banned:
+            reason = 'inactive'
+        elif target.id != viewer.id and not (viewer.is_admin or viewer.is_staff):
             from_search = _valid_search_grant(request.headers.get('X-Results-Search-Grant'), viewer, target)
             excluded = target.id in _match_excluded_user_ids(viewer, target=target, incoming_only=from_search)
-            available = not excluded or (from_search and target.allow_excluded_search)
-            if from_search:
-                available = available and not (
-                    UserResult.objects.filter(user=viewer, result_user=target, tag='hide').exists()
-                    or _incomplete_onboarding_users(User.objects.filter(pk=target.pk)).exists()
-                )
-        response = Response({'available': available})
+            if excluded and not (from_search and target.allow_excluded_search):
+                reason = 'no_match'
+            elif from_search and UserResult.objects.filter(user=viewer, result_user=target, tag='hide').exists():
+                reason = 'hidden'
+            elif from_search and _incomplete_onboarding_users(User.objects.filter(pk=target.pk)).exists():
+                reason = 'inactive'
+        response = Response({'available': reason is None, 'reason': reason})
         response['Cache-Control'] = 'private, no-store'
         return response
 
