@@ -3,7 +3,15 @@ from django.core.management.base import CommandError
 from django.test import TestCase
 
 from api import mandatory_questions as mq
-from api.management.commands.split_mandatory_questions import SPLIT_LAST_MANDATORY
+from api.management.commands.split_mandatory_questions import (
+    POST_SPLIT_HAVE_KIDS,
+    POST_SPLIT_OPTIONAL_FROM_11,
+    POST_SPLIT_OPTIONAL_FROM_12,
+    POST_SPLIT_POLITICS,
+    POST_SPLIT_RELIGION,
+    POST_SPLIT_WANT_KIDS,
+    SPLIT_LAST_MANDATORY,
+)
 from api.models import Question, QuestionNumberCounter, User, UserAnswer
 
 
@@ -79,13 +87,13 @@ class SplitMandatoryQuestionsTests(TestCase):
         self.assertEqual(self.alcohol.question_number, mq.ALCOHOL)
         self.assertEqual(self.cigarettes.question_number, mq.CIGARETTES)
         self.assertEqual(self.vape.question_number, mq.VAPE)
-        self.assertEqual(self.religion.question_number, mq.RELIGION)
-        self.assertEqual(self.politics.question_number, mq.POLITICS)
-        self.assertEqual(self.want_kids.question_number, mq.WANT_KIDS)
-        self.assertEqual(self.have_kids.question_number, mq.HAVE_KIDS)
+        self.assertEqual(self.religion.question_number, POST_SPLIT_RELIGION)
+        self.assertEqual(self.politics.question_number, POST_SPLIT_POLITICS)
+        self.assertEqual(self.want_kids.question_number, POST_SPLIT_WANT_KIDS)
+        self.assertEqual(self.have_kids.question_number, POST_SPLIT_HAVE_KIDS)
 
-        self.assertEqual(self.faith.question_number, mq.FAITH)
-        self.assertEqual(self.bonus.question_number, mq.IDEOLOGY)
+        self.assertEqual(self.faith.question_number, POST_SPLIT_OPTIONAL_FROM_11)
+        self.assertEqual(self.bonus.question_number, POST_SPLIT_OPTIONAL_FROM_12)
 
         self.assertEqual(
             Question.objects.filter(is_mandatory=True).values('question_number').distinct().count(),
@@ -140,7 +148,7 @@ class SplitMandatoryQuestionsTests(TestCase):
         self.female.refresh_from_db()
         self.faith.refresh_from_db()
         self.assertEqual(self.female.question_number, mq.FEMALE)
-        self.assertEqual(self.faith.question_number, mq.FAITH)
+        self.assertEqual(self.faith.question_number, POST_SPLIT_OPTIONAL_FROM_11)
 
     def test_dry_run_writes_nothing(self):
         call_command('split_mandatory_questions', '--dry-run')
@@ -163,8 +171,8 @@ class SplitMandatoryQuestionsTests(TestCase):
         self.faith.refresh_from_db()
         self.bonus.refresh_from_db()
         high.refresh_from_db()
-        self.assertEqual(self.faith.question_number, mq.FAITH)
-        self.assertEqual(self.bonus.question_number, mq.IDEOLOGY)
+        self.assertEqual(self.faith.question_number, POST_SPLIT_OPTIONAL_FROM_11)
+        self.assertEqual(self.bonus.question_number, POST_SPLIT_OPTIONAL_FROM_12)
         self.assertEqual(high.question_number, 404)
 
         numbers = list(

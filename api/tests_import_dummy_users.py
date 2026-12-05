@@ -31,6 +31,7 @@ class ImportDummyUsersTests(TestCase):
                 mq.ALCOHOL: "Alcohol",
                 mq.CIGARETTES: "Cigarettes",
                 mq.VAPE: "Vape",
+                mq.MARIJUANA: "Marijuana",
                 mq.WANT_KIDS: "Want Kids",
                 mq.HAVE_KIDS: "Have Kids",
                 mq.FAITH: "Faith",
@@ -68,6 +69,7 @@ class ImportDummyUsersTests(TestCase):
         self.create_question(mq.ALCOHOL, "Alcohol")
         self.create_question(mq.CIGARETTES, "Cigarettes")
         self.create_question(mq.VAPE, "Vape")
+        self.create_question(mq.MARIJUANA, "Marijuana")
         self.create_question(mq.RELIGION, "Religion")
         self.create_question(mq.POLITICS, "Politics")
         self.create_question(mq.HAVE_KIDS, "Have Kids", values=[1, 5])
@@ -75,7 +77,7 @@ class ImportDummyUsersTests(TestCase):
         faiths = ["Christian", "Muslim", "Jewish", "Buddhist", "Pagan", "Other",
                   "Spiritual", "Atheist", "Agnostic", "Nonspiritual", "Hindu"]
         for group, name in enumerate(faiths, start=1):
-            self.create_question(mq.FAITH, name, group, values=[1, 5])
+            self.create_question(mq.FAITH, name, group)
         for group, name in enumerate(["Left", "Right", "Moderate", "Independent", "Anarchist", "Apolitical"], start=1):
             self.create_question(mq.IDEOLOGY, name, group)
 

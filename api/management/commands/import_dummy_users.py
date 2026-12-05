@@ -26,8 +26,9 @@ DEFAULT_WOMEN_DIR = "/Users/dimi/Downloads/dummy_dating_users_thispersonnotexist
 DUMMY_EMAIL_DOMAIN = "dummy.matchmatical.local"
 EXPECTED_USER_COUNT = 1000
 EXPECTED_GENDER_COUNT = 500
-# 30 rows for questions 1-14, plus 11 Faith and 6 Ideology options.
-EXPECTED_MANDATORY_QUESTION_COUNT = 47
+# 31 rows for the single and grouped questions through Have Kids, including Marijuana,
+# plus 11 Faith and 6 Ideology options.
+EXPECTED_MANDATORY_QUESTION_COUNT = 48
 ALLOWED_PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 
 # This command intentionally uses a local first-name map so imports are deterministic
@@ -1467,11 +1468,11 @@ def build_mandatory_answers(import_row, mandatory_questions, seed=20260612):
         else:
             add(question, me, normalize_to_valid(lf, question_values(question)))
 
-    # Habits: one CSV column still drives all three, yes/no style 1 or 5 only,
-    # with OTA allowed for looking-for.
+    # Habits: one CSV column still drives alcohol, cigarettes, vape and marijuana,
+    # yes/no style 1 or 5 only, with OTA allowed for looking-for.
     habits_me = 1 if import_row.answers["7a"] <= 3 else 5
     habits_lf_raw = import_row.answers["7b"]
-    for number in (mq.ALCOHOL, mq.CIGARETTES, mq.VAPE):
+    for number in (mq.ALCOHOL, mq.CIGARETTES, mq.VAPE, mq.MARIJUANA):
         for question in grouped.get(number, []):
             if habits_lf_raw == 6:
                 add(question, habits_me, 6, lf_open=True)

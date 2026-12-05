@@ -23,8 +23,16 @@ from api.models import Question, QuestionNumberCounter
 SHIFT = 4
 OLD_LAST_MANDATORY = 10
 # The block as this split left it. Frozen rather than read from `mq`: Faith and Ideology
-# joined the mandatory block afterwards, and a re-run must still recognise a split database.
+# joined the mandatory block afterwards, and Marijuana later took 11. A re-run must
+# still recognise a split database and still write these numbers.
 SPLIT_LAST_MANDATORY = OLD_LAST_MANDATORY + SHIFT
+POST_SPLIT_RELIGION = 11
+POST_SPLIT_POLITICS = 12
+POST_SPLIT_WANT_KIDS = 13
+POST_SPLIT_HAVE_KIDS = 14
+# The test fixture's optional questions sat at 11 and 12, then moved by SHIFT.
+POST_SPLIT_OPTIONAL_FROM_11 = 15
+POST_SPLIT_OPTIONAL_FROM_12 = 16
 
 # (old question_number, old group_number) -> new number. group_number None means the
 # question was already standalone.
@@ -39,10 +47,10 @@ RENUMBER = {
     (7, 1): mq.ALCOHOL,
     (7, 2): mq.CIGARETTES,
     (7, 3): mq.VAPE,
-    (8, None): mq.RELIGION,
-    (9, None): mq.POLITICS,
-    (10, 2): mq.WANT_KIDS,
-    (10, 1): mq.HAVE_KIDS,
+    (8, None): POST_SPLIT_RELIGION,
+    (9, None): POST_SPLIT_POLITICS,
+    (10, 2): POST_SPLIT_WANT_KIDS,
+    (10, 1): POST_SPLIT_HAVE_KIDS,
 }
 
 # The split questions stop being grouped: they lose their group_number and take a
@@ -56,8 +64,8 @@ SPLIT = {
     mq.ALCOHOL: ('Alcohol', 'Alcohol'),
     mq.CIGARETTES: ('Cigarettes', 'Cigarettes'),
     mq.VAPE: ('Vape', 'Vape'),
-    mq.WANT_KIDS: ('Want Kids', 'Want Kids'),
-    mq.HAVE_KIDS: ('Have Kids', 'Have Kids'),
+    POST_SPLIT_WANT_KIDS: ('Want Kids', 'Want Kids'),
+    POST_SPLIT_HAVE_KIDS: ('Have Kids', 'Have Kids'),
 }
 
 

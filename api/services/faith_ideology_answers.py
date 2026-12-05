@@ -1,7 +1,7 @@
 """
 Generated Faith and Ideology answers, for accounts that never answered them.
 
-Faith (15) and Ideology (16) were optional until September 2026, so almost no account had
+Faith and Ideology were optional until September 2026, so almost no account had
 answered them. Making them mandatory would have hidden every such account from Results, so
 ``backfill_faith_ideology`` fills them in first, and ``import_dummy_users`` uses the same plan
 for new seed accounts.

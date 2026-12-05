@@ -17,7 +17,7 @@ class QuestionEditorTests(TestCase):
 
     def question(self, number, name):
         question = Question.objects.create(question_number=number, question_name=name, text=name,
-                                           is_mandatory=number <= 16, is_approved=True)
+                                           is_mandatory=number <= mq.LAST_MANDATORY_QUESTION_NUMBER, is_approved=True)
         for value in range(1, 6):
             QuestionAnswer.objects.create(question=question, value=str(value), answer_text=str(value))
         return question

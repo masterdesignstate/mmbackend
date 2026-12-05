@@ -1,5 +1,5 @@
 """
-Make Faith (15) and Ideology (16) mandatory, filling them in for every account first.
+Make Faith and Ideology mandatory, filling them in for every account first.
 
 A missing mandatory answer filters an account out of Results. Faith and Ideology were optional
 until now, so flipping the flag on its own would have hidden nearly every account. In one
