@@ -1,6 +1,7 @@
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from . import mandatory_questions as mq
 from .models import MatchPreference, Question, QuestionAnswer, User, UserAnswer
 from .views import _incomplete_onboarding_users, _match_excluded_user_ids
 
@@ -76,9 +77,11 @@ class QuestionEditorTests(TestCase):
         self.assertFalse(a.excluded_answer_values)
 
     def test_gender_counts_as_one_and_owner_is_session_bound(self):
-        female = self.question(2, 'Female')
-        self.question(3, 'Male')
-        self.assertEqual(self.save(3, {female: {'me': 2}}).status_code, 204)
+        female = self.question(mq.FEMALE, 'Female')
+        self.question(mq.MALE, 'Male')
+        self.assertEqual(self.save(mq.MALE, {female: {'me': 2}}).status_code, 400)
+        self.assertEqual(self.save(mq.FEMALE, {female: {'me': 2}}).status_code, 204)
+        self.assertEqual([row['name'] for row in self.client.get(f'/api/question-editor/{mq.FEMALE}/').json()], ['Female'])
         self.assertEqual(self.save(4, {self.one: {'me': 2}}).status_code, 204)
         self.assertFalse(_incomplete_onboarding_users(User.objects.filter(pk=self.user.pk)).exists())
         self.client.logout()

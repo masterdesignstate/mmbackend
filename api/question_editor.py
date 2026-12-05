@@ -96,8 +96,7 @@ def editor(request, number=None):
         return Response(status=403)
     questions = catalog()
     if number is not None:
-        numbers = [mq.FEMALE, mq.MALE] if number in (mq.FEMALE, mq.MALE) else [number]
-        questions = questions.filter(question_number__in=numbers)
+        questions = questions.filter(question_number=number)
     if request.method == 'PUT' and number is None:
         return Response(status=405)
     with transaction.atomic():
