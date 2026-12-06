@@ -1943,6 +1943,8 @@ class UserViewSet(viewsets.ModelViewSet):
                             'looking_for_answer',
                             'looking_for_open_to_all',
                             'looking_for_importance',
+                            'excluded_answer_values',
+                            'match_selected',
                         )
                     )
 
@@ -1959,6 +1961,8 @@ class UserViewSet(viewsets.ModelViewSet):
                         'looking_for_answer',
                         'looking_for_open_to_all',
                         'looking_for_importance',
+                        'excluded_answer_values',
+                        'match_selected',
                     )
 
                     answers_by_user: dict[object, list[UserAnswer]] = defaultdict(list)
@@ -2045,6 +2049,8 @@ class UserViewSet(viewsets.ModelViewSet):
                                     'looking_for_answer',
                                     'looking_for_open_to_all',
                                     'looking_for_importance',
+                                    'excluded_answer_values',
+                                    'match_selected',
                                 )
                             )
 
@@ -2061,6 +2067,8 @@ class UserViewSet(viewsets.ModelViewSet):
                             'looking_for_answer',
                             'looking_for_open_to_all',
                             'looking_for_importance',
+                            'excluded_answer_values',
+                            'match_selected',
                         )
 
                         their_pending_answers_by_user: dict[object, list[UserAnswer]] = defaultdict(list)

@@ -135,6 +135,8 @@ def recalculate_enabled_users(log=print):
         'user_id', 'question_id', 'question__question_number',
         'me_answer', 'me_open_to_all', 'me_importance',
         'looking_for_answer', 'looking_for_open_to_all', 'looking_for_importance',
+        'excluded_answer_values',
+        'match_selected',
     )
     for answer in answers.iterator(chunk_size=5000):
         answers_by_user.setdefault(str(answer.user_id), []).append(answer)

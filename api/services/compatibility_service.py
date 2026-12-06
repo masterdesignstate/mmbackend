@@ -6,6 +6,11 @@ from django.core.cache import cache
 from django.db import IntegrityError
 from ..models import User, UserAnswer, UserRequiredQuestion, Compatibility, Controls
 from .active_limits import disabled_question_ids, scoring_version
+from ..answer_scale import DEFAULT_STOPS, question_stops, range_delta, them_range
+
+# Part of the pair-score cache key. Bump whenever the per-question math changes.
+# 2: a Them range scores 0 delta inside it and the distance to the nearest end outside.
+ALGORITHM_VERSION = 2
 
 
 class CompatibilityService:
@@ -56,10 +61,16 @@ class CompatibilityService:
         my_open_to_all: bool = False,
         their_open_to_all: bool = False,
         constants: Optional[Dict[str, float]] = None,
+        my_them_range: Optional[Tuple[int, int]] = None,
+        their_them_range: Optional[Tuple[int, int]] = None,
     ) -> Tuple[float, float, float, float]:
         """
         Calculate question score per your mathematical specification
         Returns (M_A, MAX_A, M_B, MAX_B) for proper weighted averaging
+
+        A Them preference is a (min, max) range; without one, my_them / their_them is a
+        single value. The delta is 0 when the Me answer sits inside the range, otherwise
+        its distance to the nearest end (answer_scale.range_delta).
         """
         if constants is None:
             constants = CompatibilityService.get_constants()
@@ -78,7 +89,7 @@ class CompatibilityService:
             MAX_A = adjust_value
         else:
             # Standard delta-based calculation
-            delta_A = abs(my_them - their_me)
+            delta_A = range_delta(*(my_them_range or (my_them, my_them)), their_me)
             adj_A = adjust_value - delta_A
             M_A = max(0.0, adj_A * my_importance_factor)  # Ensure non-negative
             MAX_A = adjust_value * my_importance_factor
@@ -91,7 +102,7 @@ class CompatibilityService:
             MAX_B = adjust_value
         else:
             # Standard delta-based calculation
-            delta_B = abs(my_me - their_them)
+            delta_B = range_delta(*(their_them_range or (their_them, their_them)), my_me)
             adj_B = adjust_value - delta_B
             M_B = max(0.0, adj_B * their_importance_factor)  # Ensure non-negative
             MAX_B = adjust_value * their_importance_factor
@@ -123,11 +134,13 @@ class CompatibilityService:
         total_MAX_A = 0.0
         total_M_B = 0.0
         total_MAX_B = 0.0
+        scale_stops = question_stops()
 
         # Calculate scores for each mutual question
         for question_id in mutual_question_ids:
             user1_answer = a1_map[question_id]
             user2_answer = a2_map[question_id]
+            stops = scale_stops.get(question_id, DEFAULT_STOPS)
 
             M_A, MAX_A, M_B, MAX_B = CompatibilityService.calculate_question_score(
                 my_them=user1_answer.looking_for_answer,
@@ -139,6 +152,8 @@ class CompatibilityService:
                 my_open_to_all=user1_answer.looking_for_open_to_all,
                 their_open_to_all=user2_answer.me_open_to_all,
                 constants=constants,
+                my_them_range=them_range(user1_answer, stops),
+                their_them_range=them_range(user2_answer, stops),
             )
 
             total_M_A += M_A
@@ -210,7 +225,7 @@ class CompatibilityService:
         cache_suffix = "_required" if required_only else "_exclude_required" if exclude_required else ""
         cache_key = (
             f"compatibility_{min(user1.id, user2.id)}_{max(user1.id, user2.id)}{cache_suffix}"
-            f"_v{scoring_version()}"
+            f"_v{scoring_version()}_a{ALGORITHM_VERSION}"
         )
         cached_result = cache.get(cache_key)
         if cached_result:
@@ -229,6 +244,8 @@ class CompatibilityService:
                 'looking_for_answer',
                 'looking_for_open_to_all',
                 'looking_for_importance',
+                'excluded_answer_values',
+                'match_selected',
             ))
         else:
             user1_answers = list(user1_answers)
@@ -245,6 +262,8 @@ class CompatibilityService:
                 'looking_for_answer',
                 'looking_for_open_to_all',
                 'looking_for_importance',
+                'excluded_answer_values',
+                'match_selected',
             ))
         else:
             user2_answers = list(user2_answers)
@@ -495,6 +514,8 @@ class CompatibilityService:
                     'looking_for_answer',
                     'looking_for_open_to_all',
                     'looking_for_importance',
+                    'excluded_answer_values',
+                    'match_selected',
                 )
             )
 
@@ -509,6 +530,8 @@ class CompatibilityService:
                 'looking_for_answer',
                 'looking_for_open_to_all',
                 'looking_for_importance',
+                'excluded_answer_values',
+                'match_selected',
             )
 
             answers_by_user = {}

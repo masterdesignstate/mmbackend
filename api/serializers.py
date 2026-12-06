@@ -6,6 +6,7 @@ from .models import (
     PromptTemplate, UserProfilePrompt, PromptPollVote, RestrictedWord, SavedResultFilter,
 )
 from . import mandatory_questions as mq
+from .answer_scale import DEFAULT_STOPS, question_stops, them_range
 from .result_filters import clean_results_filters
 from .utils.admin_utils import profile_answer_key
 
@@ -277,6 +278,18 @@ class UserAnswerSerializer(serializers.ModelSerializer):
     question = LightQuestionSerializer(read_only=True)
     user_id = serializers.UUIDField(source='user.id', read_only=True)
     me_note = serializers.SerializerMethodField()
+    # The Them range scoring uses (answer_scale.them_range), for the admin calculation page.
+    looking_for_min = serializers.SerializerMethodField()
+    looking_for_max = serializers.SerializerMethodField()
+
+    def _them_range(self, obj):
+        return them_range(obj, question_stops().get(obj.question_id, DEFAULT_STOPS))
+
+    def get_looking_for_min(self, obj):
+        return self._them_range(obj)[0]
+
+    def get_looking_for_max(self, obj):
+        return self._them_range(obj)[1]
 
     def get_me_note(self, obj):
         """Return the note text only if the requesting viewer may see it.
@@ -318,7 +331,8 @@ class UserAnswerSerializer(serializers.ModelSerializer):
             'me_importance', 'me_share', 'me_note', 'me_note_updated_at',
             'looking_for_answer',
             'looking_for_open_to_all', 'looking_for_importance',
-            'looking_for_share', 'excluded_answer_values', 'created_at', 'updated_at'
+            'looking_for_share', 'excluded_answer_values', 'looking_for_min', 'looking_for_max',
+            'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'user_id', 'me_note_updated_at', 'created_at', 'updated_at']
 

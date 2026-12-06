@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.exceptions import ValidationError
 
 from . import mandatory_questions as mq
+from .answer_scale import stops_for
 from .models import MatchPreference, Question, User, UserAnswer, UserRequiredQuestion, FeedActivity
 from .views import (UserAnswerViewSet, MIN_MATCHABLE_ANSWERS,
                     _allowed_excluded_answer_values_for_question, enqueue_user_for_recalculation,
@@ -19,11 +20,7 @@ def catalog():
 
 
 def choices(question):
-    if question.question_number == mq.HAVE_KIDS:
-        return [1, 5]
-    if question.question_number == mq.FAITH:
-        return [1, 2, 3, 4, 5]
-    return sorted({int(v.value) for v in question.answers.all() if v.value in ("1", "2", "3", "4", "5")}) or [1, 2, 3, 4, 5]
+    return stops_for(question.question_number, [v.value for v in question.answers.all()])
 
 
 def answer_range(answer, stops):
