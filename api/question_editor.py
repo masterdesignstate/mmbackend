@@ -124,6 +124,11 @@ def editor(request, number=None):
                                    skipMe=q.skip_me, skipMatch=q.skip_looking_for,
                                    me=a.me_answer if a else None, span=span,
                                    active=bool(p or (a and a.excluded_answer_values)),
+                                   # Whether the saved answer leaves anyone out. A range dragged
+                                   # to the full scale is kept but excludes nobody, so the Results
+                                   # "My ideal match" section stops listing it.
+                                   narrows=bool((p and [p.minimum, p.maximum] != [stops[0], stops[-1]])
+                                                or (a and a.excluded_answer_values)),
                                    importance=a.looking_for_importance if a and number != mq.RELATIONSHIP else (a.me_importance if a else p.importance if p else 3),
                                    note=a.me_note if a else p.note if p else '', required=q.pk in required, shared=a.me_share if a else True))
             return Response(result)
