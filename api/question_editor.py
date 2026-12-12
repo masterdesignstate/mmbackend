@@ -104,6 +104,7 @@ def editor(request, number=None):
         prefs = {p.question_id: p for p in MatchPreference.objects.filter(user=user, question_id__in=ids)}
         if request.method == 'GET':
             required = set(UserRequiredQuestion.objects.filter(user=user, question_id__in=ids).values_list("question_id", flat=True))
+            panel = set(user.ideal_match_questions) if isinstance(user.ideal_match_questions, list) else None
             result = []
             for q in rows:
                 a, p = answers.get(q.pk), prefs.get(q.pk)
@@ -129,6 +130,11 @@ def editor(request, number=None):
                                    # "My ideal match" section stops listing it.
                                    narrows=bool((p and [p.minimum, p.maximum] != [stops[0], stops[-1]])
                                                 or (a and a.excluded_answer_values)),
+                                   # In the Results "My ideal match" section: the questions the
+                                   # person put there, or every narrowing answer until they choose.
+                                   onPanel=(str(q.pk) in panel) if panel is not None else bool(
+                                       (p and [p.minimum, p.maximum] != [stops[0], stops[-1]])
+                                       or (a and a.excluded_answer_values)),
                                    importance=a.looking_for_importance if a and number != mq.RELATIONSHIP else (a.me_importance if a else p.importance if p else 3),
                                    note=a.me_note if a else p.note if p else '', required=q.pk in required, shared=a.me_share if a else True))
             return Response(result)

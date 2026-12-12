@@ -64,6 +64,15 @@ class User(AbstractUser):
         blank=True,
         help_text="The Results filters this user last applied.",
     )
+    ideal_match_questions = models.JSONField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Question ids this user put in the Results 'My ideal match' section. Null until they "
+            "change it, which shows every saved answer that leaves someone out. Taking a question "
+            "off the section never changes the answer."
+        ),
+    )
     ban_reason = models.TextField(blank=True)
     ban_date = models.DateTimeField(null=True, blank=True)
     restriction_type = models.CharField(max_length=20, null=True, blank=True, help_text="temporary or permanent")

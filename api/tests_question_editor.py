@@ -54,6 +54,25 @@ class QuestionEditorTests(TestCase):
         self.assertFalse(row()['narrows'])
         self.assertTrue(UserAnswer.objects.get(user=self.user, question=self.optional).looking_for_open_to_all)
 
+    def test_ideal_match_panel_list_is_separate_from_the_answer(self):
+        UserAnswer.objects.create(user=self.user, question=self.optional, me_answer=3, looking_for_answer=3)
+        row = lambda: self.client.get('/api/question-editor/20/').json()[0]
+        self.assertEqual(self.filters({self.optional: [3, 5]}).status_code, 200)
+        self.assertTrue(row()['onPanel'])  # nothing chosen yet: narrowing answers show
+        before = MatchPreference.objects.get(user=self.user, question=self.optional)
+        response = self.client.put('/api/users/results_filters/', {'filters': {}, 'ideal_match_questions': []}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(row()['onPanel'])
+        after = MatchPreference.objects.get(user=self.user, question=self.optional)
+        self.assertEqual((after.minimum, after.maximum), (before.minimum, before.maximum))
+        self.client.put('/api/users/results_filters/',
+                        {'filters': {}, 'ideal_match_questions': [str(self.optional.pk)] * 2}, format='json')
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.ideal_match_questions, [str(self.optional.pk)])
+        self.assertTrue(row()['onPanel'])
+        bad = self.client.put('/api/users/results_filters/', {'filters': {}, 'ideal_match_questions': ['x']}, format='json')
+        self.assertEqual(bad.status_code, 400)
+
     def test_editor_preserves_independent_chips_and_importance(self):
         self.assertEqual(self.save(4, {self.one: {'me': 5}, self.two: {'span': [2, 4], 'importance': 4}}).status_code, 204)
         data = {q['name']: q for q in self.client.get('/api/question-editor/4/').json()}

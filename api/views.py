@@ -1324,8 +1324,14 @@ class UserViewSet(viewsets.ModelViewSet):
                         raise ValueError('Sign in to edit match preferences.')
                     from .question_editor import apply_filter_ranges
                     apply_filter_ranges(owner, request.data['match_ranges'])
+                fields = ['results_filters']
+                if 'ideal_match_questions' in request.data:
+                    if not request.user.is_authenticated:
+                        raise ValueError('Sign in to edit match preferences.')
+                    owner.ideal_match_questions = _clean_ideal_match_questions(request.data['ideal_match_questions'])
+                    fields.append('ideal_match_questions')
                 owner.results_filters = cleaned
-                owner.save(update_fields=['results_filters'])
+                owner.save(update_fields=fields)
         except (TypeError, ValueError, ValidationError) as exc:
             detail = exc.detail if isinstance(exc, ValidationError) else str(exc)
             if isinstance(detail, list):
@@ -5501,6 +5507,20 @@ class ConversationViewSet(viewsets.ModelViewSet):
 # ============================================================================
 # FEED: posts, comments, reactions, activity
 # ============================================================================
+
+def _clean_ideal_match_questions(value):
+    """The question ids shown in the Results "My ideal match" section, de-duplicated, or None to
+    go back to showing every narrowing answer. Only the list is stored; answers are untouched."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or len(value) > 500:
+        raise ValueError('ideal_match_questions must be a list of question ids')
+    try:
+        ids = list(dict.fromkeys(str(UUID(str(item))) for item in value))
+    except (TypeError, ValueError, AttributeError):
+        raise ValueError('ideal_match_questions must be a list of question ids')
+    return ids
+
 
 def _resolve_viewer(request):
     """Return (viewer_user, viewer_id_str) using session OR ?user_id query/body fallback."""
