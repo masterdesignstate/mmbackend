@@ -549,7 +549,14 @@ def _people_search(viewer, term, field, params):
     predicate = (Q(first_name__icontains=term) | Q(last_name__icontains=term)
                  if field == 'name' else Q(**{f'{field}__icontains': term}))
     users = User.objects.filter(predicate, is_disabled=False, is_banned=False).exclude(pk=viewer.pk)
-    users = users.exclude(pk__in=UserResult.objects.filter(user=viewer, tag='hide').values('result_user_id'))
+    # Hiding works both ways in search: someone who hid the viewer never shows, and someone
+    # the viewer hid shows only when the viewer filters by the Hidden tag (and then only them).
+    users = users.exclude(pk__in=UserResult.objects.filter(result_user=viewer, tag='hide').values('user_id'))
+    viewer_hid = UserResult.objects.filter(user=viewer, tag='hide').values('result_user_id')
+    if any(tag.lower() in ('hidden', 'hide') for tag in params.getlist('tags')):
+        users = users.filter(pk__in=viewer_hid)
+    else:
+        users = users.exclude(pk__in=viewer_hid)
     users = users.exclude(pk__in=_incomplete_onboarding_users(users).values('pk'))
     incoming = _incoming_answer_exclusions(viewer, users.values('pk'))
     candidates = users.exclude(pk__in=incoming, allow_excluded_search=False).order_by('username', 'id')
@@ -872,7 +879,8 @@ class UserViewSet(viewsets.ModelViewSet):
         _expire_temporary_restriction(target)
         # Why the viewer cannot open this profile, so the gate can say so: 'inactive' (the
         # account is off or unfinished), 'no_match' (either side's match preferences
-        # exclude the pair) or 'hidden' (the viewer hid them). None means available.
+        # exclude the pair) or 'hidden' (they hid the viewer). Someone the viewer hid can still
+        # be opened: they reach them through the Hidden tag. None means available.
         reason = None
         if target.is_disabled or target.is_banned:
             reason = 'inactive'
@@ -881,7 +889,7 @@ class UserViewSet(viewsets.ModelViewSet):
             excluded = target.id in _match_excluded_user_ids(viewer, target=target, incoming_only=from_search)
             if excluded and not (from_search and target.allow_excluded_search):
                 reason = 'no_match'
-            elif from_search and UserResult.objects.filter(user=viewer, result_user=target, tag='hide').exists():
+            elif from_search and UserResult.objects.filter(user=target, result_user=viewer, tag='hide').exists():
                 reason = 'hidden'
             elif from_search and _incomplete_onboarding_users(User.objects.filter(pk=target.pk)).exists():
                 reason = 'inactive'

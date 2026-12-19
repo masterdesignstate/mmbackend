@@ -70,7 +70,7 @@ class ResultsAccessTests(TestCase):
 
         self.opt_in_owner()
         match, = self.results(search='candidate', search_field='username')
-        UserResult.objects.create(user=self.viewer, result_user=self.owner, tag='hide')
+        UserResult.objects.create(user=self.owner, result_user=self.viewer, tag='hide')
         self.assertEqual(self.reason(grant=match['profile_search_grant']), 'hidden')
 
     def opt_in_owner(self):
@@ -118,8 +118,19 @@ class ResultsAccessTests(TestCase):
         self.assertTrue(self.access(grant=match['profile_search_grant']))
         self.assertFalse(self.access())
 
+        # Viewer hid them: gone from search unless the viewer filters by the Hidden tag.
         UserResult.objects.create(user=self.viewer, result_user=self.owner, tag='hide')
         self.assertEqual(self.results(**search), [])
+        hidden_match, = self.results(**search, tags='Hidden')
+        self.assertTrue(self.access(grant=hidden_match['profile_search_grant']))
+        UserResult.objects.all().delete()
+        self.assertEqual([r['user']['id'] for r in self.results(**search, tags='Hidden')], [])
+
+        # They hid the viewer: never searchable, not even with the Hidden tag, and an older
+        # grant no longer opens the profile.
+        UserResult.objects.create(user=self.owner, result_user=self.viewer, tag='hide')
+        self.assertEqual(self.results(**search), [])
+        self.assertEqual(self.results(**search, tags='Hidden'), [])
         self.assertFalse(self.access(grant=match['profile_search_grant']))
         UserResult.objects.all().delete()
         for state in ('is_banned', 'is_disabled'):

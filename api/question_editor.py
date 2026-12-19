@@ -130,11 +130,9 @@ def editor(request, number=None):
                                    # "My ideal match" section stops listing it.
                                    narrows=bool((p and [p.minimum, p.maximum] != [stops[0], stops[-1]])
                                                 or (a and a.excluded_answer_values)),
-                                   # In the Results "My ideal match" section: the questions the
-                                   # person put there, or every narrowing answer until they choose.
-                                   onPanel=(str(q.pk) in panel) if panel is not None else bool(
-                                       (p and [p.minimum, p.maximum] != [stops[0], stops[-1]])
-                                       or (a and a.excluded_answer_values)),
+                                   # In the Results "My ideal match" section: only the questions
+                                   # the person put there. It starts empty for everyone.
+                                   onPanel=panel is not None and str(q.pk) in panel,
                                    importance=a.looking_for_importance if a and number != mq.RELATIONSHIP else (a.me_importance if a else p.importance if p else 3),
                                    note=a.me_note if a else p.note if p else '', required=q.pk in required, shared=a.me_share if a else True))
             return Response(result)

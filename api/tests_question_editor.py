@@ -58,7 +58,7 @@ class QuestionEditorTests(TestCase):
         UserAnswer.objects.create(user=self.user, question=self.optional, me_answer=3, looking_for_answer=3)
         row = lambda: self.client.get('/api/question-editor/20/').json()[0]
         self.assertEqual(self.filters({self.optional: [3, 5]}).status_code, 200)
-        self.assertTrue(row()['onPanel'])  # nothing chosen yet: narrowing answers show
+        self.assertFalse(row()['onPanel'])  # the section starts empty
         before = MatchPreference.objects.get(user=self.user, question=self.optional)
         response = self.client.put('/api/users/results_filters/', {'filters': {}, 'ideal_match_questions': []}, format='json')
         self.assertEqual(response.status_code, 200)
