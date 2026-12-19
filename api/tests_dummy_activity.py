@@ -323,6 +323,7 @@ class DummyReciprocationTests(TestCase):
         QuestionAnswer.objects.create(question=self.question, value="5", answer_text="Yes", order=5)
 
     def _toggle(self, actor, target, tag):
+        self.client.force_authenticate(actor)
         return self.client.post(
             "/api/results/toggle_tag/",
             {

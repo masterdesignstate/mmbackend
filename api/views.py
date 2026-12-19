@@ -4189,8 +4189,29 @@ class UserResultViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         return UserResult.objects.filter(user__is_disabled=False, result_user__is_disabled=False)
 
+    def get_permissions(self):
+        # The site writes tags only through toggle_tag and send_note, which act as the signed-in
+        # member. The raw create / update / delete routes would let anyone write any pair.
+        if self.action in {'create', 'update', 'partial_update', 'destroy'}:
+            return [IsDashboardAdmin()]
+        return super().get_permissions()
+
     def perform_create(self, serializer):
         serializer.save()
+
+    @staticmethod
+    def _acting_user(request, claimed_id):
+        """The signed-in member these writes act as. The browser used to say who it was in the
+        body, so anyone could tag or message as someone else. A body id that isn't the session's
+        user is refused rather than ignored, so a stale tab can't act as the wrong account."""
+        user = request.user
+        if not user or not user.is_authenticated:
+            return None, Response({'error': 'Authentication required'}, status=status.HTTP_401_UNAUTHORIZED)
+        if getattr(user, 'is_disabled', False):
+            return None, Response({'error': 'Account disabled'}, status=status.HTTP_403_FORBIDDEN)
+        if claimed_id and str(claimed_id) != str(user.id):
+            return None, Response({'error': 'You can only act as yourself.'}, status=status.HTTP_403_FORBIDDEN)
+        return user, None
 
     @action(detail=False, methods=['get'])
     def by_tag(self, request):
@@ -4225,14 +4246,16 @@ class UserResultViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['post'])
     def toggle_tag(self, request):
         """Toggle a tag for a user - add if doesn't exist, remove if exists"""
-        user_id = request.data.get('user_id')
+        user, denied = self._acting_user(request, request.data.get('user_id'))
+        if denied:
+            return denied
+        user_id = user.id
         result_user_id = request.data.get('result_user_id')
         tag = request.data.get('tag')
-        
 
-        if not all([user_id, result_user_id, tag]):
+        if not all([result_user_id, tag]):
             return Response(
-                {'error': 'user_id, result_user_id, and tag are required'},
+                {'error': 'result_user_id and tag are required'},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
@@ -4240,7 +4263,6 @@ class UserResultViewSet(viewsets.ModelViewSet):
         tag = tag.lower()
 
         try:
-            user = User.objects.get(id=user_id, is_disabled=False)
             result_user = User.objects.get(id=result_user_id, is_disabled=False)
         except User.DoesNotExist as e:
             return Response(
@@ -4372,13 +4394,15 @@ class UserResultViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['post'])
     def send_note(self, request):
         """Send a note to another user (appears in notifications and as first message in chat)"""
-        sender_id = request.data.get('sender_id')
+        sender, denied = self._acting_user(request, request.data.get('sender_id'))
+        if denied:
+            return denied
         recipient_id = request.data.get('recipient_id')
         note = request.data.get('note')
 
-        if not all([sender_id, recipient_id, note]):
+        if not all([recipient_id, note]):
             return Response(
-                {'error': 'sender_id, recipient_id, and note are required'},
+                {'error': 'recipient_id and note are required'},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
@@ -4390,7 +4414,6 @@ class UserResultViewSet(viewsets.ModelViewSet):
             )
 
         try:
-            sender = User.objects.get(id=sender_id, is_disabled=False)
             recipient = User.objects.get(id=recipient_id, is_disabled=False)
         except User.DoesNotExist:
             return Response(

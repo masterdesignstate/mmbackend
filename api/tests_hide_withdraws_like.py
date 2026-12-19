@@ -11,6 +11,7 @@ class HideWithdrawsTheirLikeTests(TestCase):
         self.client = APIClient()
         self.me = User.objects.create_user(username="me", email="me@example.com", password="pass123")
         self.them = User.objects.create_user(username="them", email="them@example.com", password="pass123")
+        self.client.force_authenticate(self.me)
 
     def _toggle(self, tag):
         return self.client.post("/api/results/toggle_tag/", {
