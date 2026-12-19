@@ -4216,6 +4216,12 @@ class UserResultViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(results, many=True)
         return Response(serializer.data)
 
+    @staticmethod
+    def _drop_their_like(user, result_user):
+        """Hiding or unapproving someone also withdraws their like on you. Only ever deletes:
+        the app used to toggle that like from the browser, which created one when there was none."""
+        UserResult.objects.filter(user=result_user, result_user=user, tag='like').delete()
+
     @action(detail=False, methods=['post'])
     def toggle_tag(self, request):
         """Toggle a tag for a user - add if doesn't exist, remove if exists"""
@@ -4253,6 +4259,8 @@ class UserResultViewSet(viewsets.ModelViewSet):
         if user_result:
             # Tag exists, remove it
             user_result.delete()
+            if tag == 'approve':
+                self._drop_their_like(user, result_user)
             return Response({
                 'action': 'removed',
                 'tag': tag,
@@ -4299,6 +4307,8 @@ class UserResultViewSet(viewsets.ModelViewSet):
                         )
 
             user_result, _ = create_user_result_with_notifications(user, result_user, tag)
+            if tag == 'hide':
+                self._drop_their_like(user, result_user)
             if tag in {'approve', 'like'}:
                 simulate_dummy_reciprocation(user_result)
 
