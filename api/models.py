@@ -473,6 +473,11 @@ class UserResult(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='my_results')
     result_user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='results_from_others')
     tag = models.CharField(max_length=20, choices=RESULT_TAG_CHOICES)
+    match_seen_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="On a 'like': when `user` was shown the match pop-up for this pair. Kept here, not in the browser, so it shows once per match on any device.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

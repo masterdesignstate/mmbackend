@@ -4392,6 +4392,47 @@ class UserResultViewSet(viewsets.ModelViewSet):
         return Response({'tags_by_user': tags_by_user})
 
     @action(detail=False, methods=['post'])
+    def claim_match_celebration(self, request):
+        """Hand back one match the member hasn't been shown yet and mark it shown, or null.
+
+        Pass result_user_id to ask about one person only. A match counts as new again only if
+        the pair unmatched and matched again, i.e. either like is newer than the last showing.
+        """
+        user, denied = self._acting_user(request, request.data.get('user_id'))
+        if denied:
+            return denied
+        # An admin looking around as this member must not use up the member's pop-up.
+        if request.session.get('impostor_admin_user_id'):
+            return Response({'match': None})
+
+        result_user_id = request.data.get('result_user_id')
+        if result_user_id:
+            try:
+                result_user_id = UUID(str(result_user_id))
+            except ValueError:
+                return Response({'error': 'result_user_id is invalid'}, status=status.HTTP_400_BAD_REQUEST)
+
+        like_back = UserResult.objects.filter(user=OuterRef('result_user'), result_user=user, tag='like')
+        unseen = UserResult.objects.filter(user=user, tag='like', result_user__is_disabled=False).filter(
+            Q(Exists(like_back), match_seen_at__isnull=True)
+            | Q(Exists(like_back.filter(created_at__gt=OuterRef('match_seen_at'))))
+        )
+        if result_user_id:
+            unseen = unseen.filter(result_user_id=result_user_id)
+
+        for like in unseen.select_related('result_user').order_by('-created_at'):
+            # Only the request that changes the row shows the pop-up, so two tabs can't both.
+            claimed = UserResult.objects.filter(id=like.id, match_seen_at=like.match_seen_at)
+            if claimed.update(match_seen_at=timezone.now()):
+                matched = like.result_user
+                return Response({'match': {
+                    'id': str(matched.id),
+                    'name': matched.first_name or matched.username,
+                    'profile_photo': matched.profile_photo or None,
+                }})
+        return Response({'match': None})
+
+    @action(detail=False, methods=['post'])
     def send_note(self, request):
         """Send a note to another user (appears in notifications and as first message in chat)"""
         sender, denied = self._acting_user(request, request.data.get('sender_id'))
