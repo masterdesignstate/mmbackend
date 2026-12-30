@@ -43,6 +43,10 @@ FULL_SCALE_EXCLUSION_NUMBERS = frozenset({
     FEMALE, MALE, ETHNICITY, ALCOHOL, CIGARETTES, VAPE, MARIJUANA, RELIGION, FAITH,
 })
 
+# Yes/no pickers in the editor: a tapped option is saved as 5, every other one as 1.
+# Mirrors BINARY_QUESTION_NUMBERS in the frontend.
+BINARY_QUESTION_NUMBERS = frozenset({EDUCATION, DIET, FAITH, IDEOLOGY})
+
 # Questions answered on a partial scale.
 EDUCATION_EXCLUSION_VALUES = {1, 3, 5}
 HAVE_KIDS_EXCLUSION_VALUES = {1, 5}

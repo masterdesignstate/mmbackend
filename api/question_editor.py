@@ -161,6 +161,7 @@ def editor(request, number=None):
                 elif data['me'] is not None:
                     if data['me'] not in choices(q):
                         raise ValidationError('Invalid Me value.')
+                    previous = a.me_answer if a else None
                     if a is None:
                         a = UserAnswer(user=user, question=q, looking_for_answer=1 if number == mq.RELATIONSHIP else 6,
                                        looking_for_open_to_all=number != mq.RELATIONSHIP, match_selected=False)
@@ -168,9 +169,15 @@ def editor(request, number=None):
                     a.me_open_to_all = False
                     created = a._state.adding
                     a.save()
-                    if created and q.is_mandatory:
+                    # Yes/no pickers store every untapped option as 1. Those aren't something
+                    # the person said about themselves, so they never become required or
+                    # reach the feed; an option counts once it is picked.
+                    picked = created
+                    if number in mq.BINARY_QUESTION_NUMBERS:
+                        picked = data['me'] != 1 and previous in (None, 1)
+                    if picked and q.is_mandatory:
                         UserRequiredQuestion.objects.get_or_create(user=user, question=q)
-                    if created:
+                    if picked:
                         FeedActivity.objects.create(user=user, kind='question_answered', payload={
                             'question_id': str(q.pk), 'question_number': q.question_number, 'question_text': q.text})
                     if created and q.pk in prefs and 'span' not in data:
